@@ -1,14 +1,15 @@
 import type { Metadata, Viewport } from 'next'
-import { Noto_Sans_Thai_Looped } from 'next/font/google'
+import { preload } from 'react-dom'
 import { Analytics } from '@vercel/analytics/next'
 import { Providers } from '@/components/providers'
 import './globals.css'
 
-const notoSansThaiLooped = Noto_Sans_Thai_Looped({
-  subsets: ['thai', 'latin'],
-  variable: '--font-noto-sans-thai-looped',
-  weight: ['300', '400', '500', '600', '700']
-})
+// Noto Sans Thai Looped is self-hosted: @font-face rules in globals.css, files in
+// public/fonts. Preload the Thai and Latin subsets, which every page renders.
+const FONT_PRELOADS = [
+  '/fonts/noto-sans-thai-looped/thai-v16.woff2',
+  '/fonts/noto-sans-thai-looped/latin-v16.woff2',
+]
 
 export const metadata: Metadata = {
   title: 'Digital Wasted Account',
@@ -29,16 +30,17 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
+  for (const href of FONT_PRELOADS) {
+    preload(href, { as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' })
+  }
   return (
     <html lang="th" className="bg-background" suppressHydrationWarning>
       <head>
         {/* preconnect ลด DNS + TLS handshake สำหรับ external origins ที่ใช้บ่อย */}
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link rel="dns-prefetch" href="https://liff.line.me" />
         <link rel="dns-prefetch" href="https://profile.line-scdn.net" />
       </head>
-      <body className={`${notoSansThaiLooped.variable} font-sans antialiased`}>
+      <body className="font-sans antialiased">
         <Providers>
           {children}
         </Providers>

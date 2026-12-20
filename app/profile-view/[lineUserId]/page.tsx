@@ -3,18 +3,75 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import Image from 'next/image'
+import { AdminLoginModal } from '@/components/admin-login-modal'
 import { AdminPointsCard } from '@/components/admin/admin-points-card'
 import { PageHeader } from '@/components/page-header'
 import { WasteCart } from '@/components/waste-cart'
-import { AlertCircle } from 'lucide-react'
+import { AlertCircle, Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAdmin } from '@/lib/admin-context'
 import { apiFetch } from '@/lib/api-client'
+import { useLiffContext } from '@/lib/liff-context'
 
+function LoadingScreen() {
+  return (
+    <div className="min-h-screen bg-white flex flex-col items-center justify-center">
+      <div className="text-center">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#154212] mx-auto mb-4" />
+        <p className="text-[#666666]">กำลังโหลดข้อมูล...</p>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Where a user's QR code leads, usually opened straight from LINE's scanner —
+ * so staff can arrive here without an admin session and have to be asked.
+ */
 export default function ProfileViewPage() {
   const params = useParams()
   const lineUserId = decodeURIComponent(params.lineUserId as string)
-  const { isAdmin, isInitializing, adminLogout } = useAdmin()
+  const { isAdmin, isInitializing } = useAdmin()
+  const { isReady } = useLiffContext()
+  const [loginOpen, setLoginOpen] = useState(false)
+
+  // Activating an admin key needs the LINE ID token, so wait for LIFF as well.
+  const checking = isInitializing || !isReady
+
+  useEffect(() => {
+    if (!checking && !isAdmin) setLoginOpen(true)
+  }, [checking, isAdmin])
+
+  return (
+    <>
+      {isAdmin ? (
+        <ScannedProfile lineUserId={lineUserId} />
+      ) : checking ? (
+        <LoadingScreen />
+      ) : (
+        <div className="min-h-screen bg-white flex flex-col items-center justify-center p-6">
+          <Lock className="w-16 h-16 text-[#154212] mb-4" />
+          <h1 className="text-xl font-semibold text-[#154212] mb-2">สำหรับผู้ดูแลระบบ</h1>
+          <p className="text-center text-[#666666] mb-6">กรุณาเข้าสู่ระบบผู้ดูแลเพื่อดูข้อมูลผู้ใช้</p>
+          <Button onClick={() => setLoginOpen(true)} className="bg-[#154212] hover:bg-[#154212]/90 text-white">
+            เข้าสู่ระบบผู้ดูแล
+          </Button>
+        </div>
+      )}
+
+      {/* Outside the branches above: isAdmin flips before the modal's last step. */}
+      <AdminLoginModal
+        isOpen={loginOpen}
+        onClose={() => setLoginOpen(false)}
+        onSuccess={() => setLoginOpen(false)}
+      />
+    </>
+  )
+}
+
+/** Rendered only for admins. */
+function ScannedProfile({ lineUserId }: { lineUserId: string }) {
+  const { adminSessionLost } = useAdmin()
 
   const [profile, setProfile] = useState<any>(null)
   const [loading, setLoading] = useState(true)
@@ -23,10 +80,8 @@ export default function ProfileViewPage() {
   // Bumped whenever the cart changes, so the balance reflects a just-confirmed record.
   const [pointsRefresh, setPointsRefresh] = useState(0)
   const [sortMode, setSortMode] = useState<'date' | 'weight'>('date')
-  console.log('1. isAdmin:', isAdmin)
 
   useEffect(() => {
-    if (!isAdmin) return
     const fetchProfile = async () => {
       try {
         setLoading(true)
@@ -35,13 +90,16 @@ export default function ProfileViewPage() {
         // admin route. /api/profile/[id] now serves only the caller's own row.
         // The admin session cookie is sent automatically.
         const response = await apiFetch(`/api/admin/profile/${encodeURIComponent(lineUserId)}`)
+        if (response.status === 401) {
+          // Expired or revoked since the session check; asks for the key again.
+          adminSessionLost()
+          return
+        }
         if (!response.ok) {
           setError(
             response.status === 404
               ? 'ไม่พบผู้ใช้งานนี้ในระบบ'
-              : response.status === 401
-                ? 'กรุณาเข้าสู่ระบบผู้ดูแลอีกครั้ง'
-                : 'ไม่สามารถดึงข้อมูลโปรไฟล์ได้ โปรดลองใหม่อีกครั้ง',
+              : 'ไม่สามารถดึงข้อมูลโปรไฟล์ได้ โปรดลองใหม่อีกครั้ง',
           )
           return
         }
@@ -54,18 +112,9 @@ export default function ProfileViewPage() {
       }
     }
     if (lineUserId) fetchProfile()
-  }, [lineUserId,isAdmin])
+  }, [lineUserId, adminSessionLost])
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-white flex flex-col items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#154212] mx-auto mb-4" />
-          <p className="text-[#666666]">กำลังโหลดข้อมูล...</p>
-        </div>
-      </div>
-    )
-  }
+  if (loading) return <LoadingScreen />
 
   if (error || !profile) {
     return (

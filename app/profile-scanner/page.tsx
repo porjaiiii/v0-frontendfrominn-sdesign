@@ -3,10 +3,12 @@
 import Image from 'next/image'
 import { BottomNav } from '@/components/bottom-nav'
 import { PageHeader } from '@/components/page-header'
+import { AdminLoginModal } from '@/components/admin-login-modal'
 import { AdminPointsCard } from '@/components/admin/admin-points-card'
 import { WasteCart } from '@/components/waste-cart'
 import { Award, TreePine, ChevronLeft, ChevronRight, Loader2, AlertCircle, ArrowLeft } from 'lucide-react'
 import { useState, useEffect } from 'react'
+import { useAdmin } from '@/lib/admin-context'
 import { useLiffContext } from '@/lib/liff-context'
 import { apiFetch } from '@/lib/api-client'
 import { Button } from '@/components/ui/button'
@@ -46,7 +48,10 @@ export default function ProfileScannerPage() {
   // Bumped whenever the cart changes, so the balance reflects a just-confirmed record.
   const [pointsRefresh, setPointsRefresh] = useState(0)
   
+  const [loginOpen, setLoginOpen] = useState(false)
+
   const { scanCode, isInClient, isReady } = useLiffContext()
+  const { isAdmin, adminSessionLost } = useAdmin()
 
   const handleScanQR = async () => {
     try {
@@ -89,8 +94,14 @@ export default function ProfileScannerPage() {
       
       // Scanning somebody else's QR reads THEIR profile, which is an admin
       // action — /api/profile/[id] now serves only the caller's own row. This
-      // needs a signed-in admin session; a 401 here means staff must log in.
+      // needs a signed-in admin session; on a 401 staff log in and it is retried.
       const response = await apiFetch(`/api/admin/profile/${encodeURIComponent(lineId)}`)
+
+      if (response.status === 401) {
+        adminSessionLost()
+        setLoginOpen(true)
+        return
+      }
 
       if (!response.ok) {
         throw new Error(`API error: ${response.status}`)
@@ -104,6 +115,17 @@ export default function ProfileScannerPage() {
       setError('ไม่พบข้อมูลโปรไฟล์นี้')
     } finally {
       setIsLoading(false)
+    }
+  }
+
+  // The modal can be closed after the key was accepted but before its last
+  // button, so isAdmin decides whether to carry on, not how it was closed.
+  const handleLoginClosed = () => {
+    setLoginOpen(false)
+    if (isAdmin && scannedLineId) {
+      void fetchProfileByLineId(scannedLineId)
+    } else {
+      setError('กรุณาเข้าสู่ระบบผู้ดูแลเพื่อดูข้อมูลผู้ใช้')
     }
   }
 
@@ -198,6 +220,12 @@ export default function ProfileScannerPage() {
         </main>
 
         {/* <BottomNav /> */}
+
+        <AdminLoginModal
+          isOpen={loginOpen}
+          onClose={handleLoginClosed}
+          onSuccess={handleLoginClosed}
+        />
       </div>
     )
   }

@@ -24,6 +24,11 @@ interface AdminContextType {
   isInitializing: boolean
   adminLogin: (key: string, userId: string) => Promise<AdminLoginResult>
   adminLogout: () => Promise<void>
+  /**
+   * An admin route answered 401: stop showing admin UI. Leaves the cookie
+   * alone, because that 401 can also be a failed key lookup on the server.
+   */
+  adminSessionLost: () => void
 }
 
 const AdminContext = createContext<AdminContextType | undefined>(undefined)
@@ -99,8 +104,12 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const adminSessionLost = useCallback(() => setIsAdmin(false), [])
+
   return (
-    <AdminContext.Provider value={{ isAdmin, isInitializing, adminLogin, adminLogout }}>
+    <AdminContext.Provider
+      value={{ isAdmin, isInitializing, adminLogin, adminLogout, adminSessionLost }}
+    >
       {children}
     </AdminContext.Provider>
   )
